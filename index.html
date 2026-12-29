@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocket Money Tracker</title>
+<meta name="claude:search" content="A pocket money budget and expense tracker. Choose how many days to track, enter your money and a savings goal, log spending, and see days left, a safe daily limit, category totals and saving tips.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2fb;--card:#fff;--ink:#1c2350;--mut:#5a628a;--line:#cfd6ee;--go:#127a52;--bad:#b3362c;--btn:#3440a0;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#12162b;--card:#1c2140;--ink:#eceefc;--mut:#a7aed4;--line:#343b66;--go:#5fd3a2;--bad:#ff8d80;--btn:#5663d6}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12162b;--card:#1c2140;--ink:#eceefc;--mut:#a7aed4;--line:#343b66;--go:#5fd3a2;--bad:#ff8d80;--btn:#5663d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1,h2,.big{font-family:'Baloo 2',system-ui,sans-serif;margin:0}
+h2{font-size:1.2rem;margin-bottom:.5rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-top:1rem}
+.big{font-size:3.2rem;font-weight:800;color:var(--go);overflow-wrap:anywhere}
+.over{color:var(--bad)}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:.75rem}
+#days i{font-style:normal;text-align:center;font-size:.8rem;border:1px solid var(--line);border-radius:6px;padding:.2rem 0}
+#days .past{background:var(--line);color:var(--mut)}
+#days .now{background:var(--btn);color:#fff}
+label{display:block;font-size:.9rem;color:var(--mut);margin-top:.5rem}
+input,select,button{font:inherit;width:100%;padding:.55rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--btn);color:#fff;border:0;margin-top:.75rem;font-weight:600;cursor:pointer}
+dl{display:grid;grid-template-columns:1fr auto;gap:.3rem;margin:0}dd{margin:0;font-weight:700}
+progress{width:100%;accent-color:var(--btn)}
+li{margin:.3rem 0}ul{padding-left:1.1rem;margin:0}
+.row{display:flex;justify-content:space-between;gap:.5rem;align-items:center;border-top:1px solid var(--line);padding:.4rem 0;overflow-wrap:anywhere}
+.row button{width:auto;margin:0;padding:.2rem .6rem;background:none;color:var(--bad);border:1px solid var(--line)}
+#msg{color:var(--bad);margin:.5rem 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Pocket money tracker</h1>
+
+<section>
+<div>You can still spend today</div>
+<div class="big" id="today">₹0</div>
+<div id="status"></div>
+<div id="days" aria-label="Days in your plan"></div>
+</section>
+
+<section>
+<h2>Your plan</h2>
+<label for="len">Number of days to track</label><input id="len" type="number" min="1" max="366" inputmode="numeric">
+<label for="start">Start date</label><input id="start" type="date">
+<label for="money">Total pocket money (₹)</label><input id="money" type="number" min="0" inputmode="decimal">
+<label for="goal">Amount you want to save (₹)</label><input id="goal" type="number" min="0" inputmode="decimal">
+<button id="savePlan">Save plan</button>
+<p id="alertPlan" role="alert" class="over"></p>
+</section>
+
+<section>
+<h2>Add spending</h2>
+<label for="amt">Amount (₹)</label><input id="amt" type="number" min="0" inputmode="decimal">
+<label for="cat">Category</label>
+<select id="cat"><option>Food</option><option>Travel</option><option>Study</option><option>Recharge</option><option>Fun</option><option>Shopping</option><option>Other</option></select>
+<label for="date">Date</label><input id="date" type="date">
+<label for="note">Note (optional)</label><input id="note" maxlength="60">
+<button id="add">Add spending</button>
+<p id="msg" role="alert"></p>
+</section>
+
+<section><h2>Summary</h2><dl id="sum"></dl></section>
+<section><h2>How to make it last</h2><ul id="tips"></ul></section>
+<section><h2>Where it went</h2><div id="cats"></div></section>
+<section><h2>Spending list</h2><div id="list"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date(), Y=now.getFullYear(), M=now.getMonth(), D=now.getDate();
+const month=Y+'-'+pad(M+1), todayStr=month+'-'+pad(D);
+const total=new Date(Y,M+1,0).getDate();
+const num=s=>Date.parse(s)/864e5, str=n=>new Date(n*864e5).toISOString().slice(0,10);
+const KEY='pocket-plan';
+let data={money:0,goal:0,items:[],start:todayStr,days:total-D+1};
+try{
+  const s=JSON.parse(localStorage.getItem(KEY)), old=JSON.parse(localStorage.getItem('pocket-'+month));
+  if(s)data=Object.assign(data,s);else if(old)data=Object.assign(data,old,{start:month+'-01',days:total});
+}catch(e){}
+const endStr=()=>str(num(data.start)+data.days-1);
+const rs=n=>(n<0?'-':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){$('msg').textContent='Could not save on this device. Your entries will be lost on closing.'}}
+function render(){
+  const {money,goal,start,days}=data;
+  const items=data.items.filter(i=>i.date>=start&&i.date<=endStr());
+  const offset=num(todayStr)-num(start), left=Math.max(0,days-offset), passed=Math.min(days,offset+1);
+  $('days').replaceChildren();
+  for(let n=0;n<days;n++)$('days').append(el('i',+str(num(start)+n).slice(8),n<offset?'past':n===offset?'now':''));
+  $('date').min=start;$('date').max=$('date').value=endStr()<todayStr?endStr():todayStr;
+  const spent=items.reduce((s,i)=>s+i.amt,0);
+  const spentToday=items.filter(i=>i.date===todayStr).reduce((s,i)=>s+i.amt,0);
+  const remaining=money-spent;
+  const daily=left?Math.max(0,(money-goal-(spent-spentToday))/left):0;
+  const today=left?daily-spentToday:0;
+  $('today').textContent=rs(today);
+  $('today').className='big'+(today<0||remaining<0?' over':'');
+  $('status').textContent=!money?'Start by saving your plan below.':!left?'This plan has ended. Set a new start date and save to begin again.':today<0?'You have crossed today’s limit of '+rs(daily)+'.':'Today’s limit is '+rs(daily)+'. '+left+' days left, including today.';
+  $('sum').replaceChildren();
+  [['Money left',remaining],['Spent so far',spent],['Spent today',spentToday],['Savings goal',goal],['Free to spend (after savings)',money-goal-spent]].forEach(([a,b])=>$('sum').append(el('dt',a),el('dd',rs(b))));
+  const tips=[];
+  const projected=money-spent/passed*days;
+  if(!money)tips.push('Enter your pocket money and a savings goal. Around 10 to 20% is a good start.');
+  else{
+    if(!goal)tips.push('Set a savings goal. Saving '+rs(money*.1)+' (10%) is an easy first target.');
+    if(goal>money)tips.push('Your savings goal is bigger than your pocket money. Lower it.');
+    if(remaining<0)tips.push('You have spent more than you had. Pause all non-essential spending.');
+    else if(remaining<goal)tips.push('You are now using your savings. Spend only on essentials.');
+    if(spent)tips.push(projected>=0?'At your average pace you would end the month with about '+rs(projected)+'.':'At your average pace the money runs out before the plan ends.');
+    const fun=items.filter(i=>i.cat==='Fun'||i.cat==='Shopping').reduce((s,i)=>s+i.amt,0);
+    if(spent&&fun/spent>.3)tips.push('Fun and shopping are '+Math.round(fun/spent*100)+'% of your spending. Try waiting a day before buying.');
+    if(today>0)tips.push('Anything you don’t spend today gets shared across the remaining days.');
+  }
+  $('tips').replaceChildren(...tips.map(t=>el('li',t)));
+  const by={};items.forEach(i=>by[i.cat]=(by[i.cat]||0)+i.amt);
+  $('cats').replaceChildren();
+  Object.entries(by).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>{const p=el('progress','');p.max=spent;p.value=v;$('cats').append(el('div',c+': '+rs(v)),p)});
+  if(!spent)$('cats').textContent='Nothing spent yet.';
+  $('list').replaceChildren();
+  [...items].sort((a,b)=>b.date.localeCompare(a.date)).forEach(i=>{
+    const r=el('div','','row'),b=el('button','Delete');
+    b.onclick=()=>{data.items=data.items.filter(x=>x!==i);save();render()};
+    r.append(el('span',i.date.slice(8)+'/'+i.date.slice(5,7)+', '+i.cat+(i.note?' ('+i.note+')':'')+': '+rs(i.amt)),b);
+    $('list').append(r)});
+  if(!items.length)$('list').textContent='Add your first spending above.';
+}
+$('len').value=data.days;$('start').value=data.start;$('start').max=todayStr;
+$('money').value=data.money||'';$('goal').value=data.goal||'';
+$('savePlan').onclick=()=>{
+  const n=+$('len').value,s=$('start').value;
+  if(!Number.isInteger(n)||n<1||n>366||!s||s>todayStr){$('msg').textContent='Choose 1 to 366 days and a start date up to today.';alertPlan.textContent=$('msg').textContent;return}
+  alertPlan.textContent='';data.days=n;data.start=s;data.money=Math.max(0,+$('money').value||0);data.goal=Math.max(0,+$('goal').value||0);$('msg').textContent='';save();render()};
+$('add').onclick=()=>{
+  const amt=+$('amt').value,date=$('date').value;
+  if(!(amt>0)){$('msg').textContent='Enter an amount above 0.';return}
+  if(!date||date<data.start||date>todayStr||date>endStr()){$('msg').textContent='Pick a date inside your plan, up to today.';return}
+  $('msg').textContent='';
+  data.items.push({amt,date,cat:$('cat').value,note:$('note').value.trim()});
+  $('amt').value=$('note').value='';save();render()};
+render();
+</script>
+</body>
+</html>
